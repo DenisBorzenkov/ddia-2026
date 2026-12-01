@@ -40,10 +40,14 @@ jobs:
       - uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: hw-3/hadoop/Dockerfile
+      - uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: hw-3/redis/load/Dockerfile
       - name: compose config
         run: |
           cp .env.example .env
           docker compose config -q
+          docker compose --profile tools config -q
 
   # mapper, reducer и генератор выполняются системным Python 3.10 образа apache/hadoop
   test-hadoop:
@@ -56,3 +60,19 @@ jobs:
       - run: pip install pytest==9.2.0
       - run: pytest -v tests/test_mapreduce.py tests/test_report.py
 
+  test-redis:
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:8.4.8
+        ports:
+          - 6379:6379
+    env:
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install pytest==9.2.0 -r redis/load/requirements.txt
+      - run: pytest -v tests/test_lock.py

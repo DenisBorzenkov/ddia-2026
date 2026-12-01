@@ -6,3 +6,5 @@ include:
     env_file: .env
   - path: clickhouse/compose.yaml
     env_file: .env
+  - path: redis/compose.yaml
+    env_file: .env
