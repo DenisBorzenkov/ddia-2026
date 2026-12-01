@@ -1,0 +1,91 @@
+name: hw-3-stand
+
+# Стенд sem3-hw2 (ВМ 122): весь стек HW-3 и сценарии трёх частей на self-hosted раннере.
+# Репозиторий публичный, поэтому запуск только пушем в ci/hw-3-stand, событий pull_request нет.
+on:
+  push:
+    branches: [ci/hw-3-stand]
+    paths:
+      - hw-3/**
+      - .github/workflows/hw-3-stand.yml
+
+permissions:
+  contents: read
+
+# стенд один: следующий прогон ждёт, текущий не прерывается
+concurrency:
+  group: hw-3-stand
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: hw-3
+
+jobs:
+  stand:
+    runs-on: [self-hosted, sem3-hw2]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: env
+        run: |
+          cp .env.example .env
+          rm -rf results
+          mkdir -p results/logs
+
+      - name: clean previous run
+        run: docker compose --profile tools down -v --remove-orphans
+
+      - name: build
+        run: docker compose --profile tools build
+
+      - name: compose up
+        run: docker compose up -d
+
+      - name: ready
+        run: ./scripts/wait-ready.sh
+
+      - name: part 1 - fsck, combiner
+        id: part1
+        run: ./scripts/part1.sh
+
+      - name: part 1 - datanode failure
+        if: ${{ !cancelled() && steps.part1.conclusion == 'success' }}
+        timeout-minutes: 30
+        run: ./scripts/part1-datanode.sh
+
+      - name: part 2 - clickhouse
+        if: ${{ !cancelled() }}
+        run: ./scripts/part2.sh
+
+      - name: part 3 - redis
+        if: ${{ !cancelled() }}
+        run: ./scripts/part3.sh
+
+      - name: summary
+        if: ${{ !cancelled() }}
+        run: cat results/summary.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: logs
+        if: always()
+        run: |
+          docker compose ps -a >results/logs/ps.txt 2>&1 || true
+          docker compose logs --no-color -t >results/logs/compose.log 2>&1 || true
+          # логи контейнеров задач YARN живут внутри nodemanager
+          docker compose exec -T nodemanager bash -c \
+            'cd /var/log/hadoop/userlogs 2>/dev/null && tail -n 200 */*/stderr */*/syslog' \
+            >results/logs/yarn-userlogs.txt 2>&1 || true
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: hw-3-stand-${{ github.run_id }}-${{ github.run_attempt }}
+          path: hw-3/results/
+
+      - name: compose down
+        if: always()
+        run: docker compose --profile tools down -v --remove-orphans
