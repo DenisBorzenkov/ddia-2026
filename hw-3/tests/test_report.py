@@ -37,3 +37,24 @@ def test_fsck_block_line():
     m = report.BLOCK_RE.match(line)
     assert m and m.group(3) == "33554432" and m.group(4) == "3"
     assert report.NODE_RE.findall(m.group(5)) == ["172.18.0.5", "172.18.0.6"]
+
+
+def job_log(tmp_path, name, combine_in, reduce_in):
+    p = tmp_path / name
+    p.write_text(
+        "INFO mapreduce.Job: Counters: 56\n"
+        "\tMap-Reduce Framework\n"
+        "\t\tMap output records=998\n"
+        f"\t\tCombine input records={combine_in}\n"
+        f"\t\tReduce input records={reduce_in}\n"
+        "\t\tReduce output records=5\n"
+    )
+    return str(p)
+
+
+def test_compare_combiner_reduces_input(tmp_path, capsys):
+    a = job_log(tmp_path, "a.log", 0, 998)
+    assert report.compare(a, job_log(tmp_path, "b.log", 998, 10)) == 0
+    assert "OK" in capsys.readouterr().out
+    # combiner не подключился: вход reduce тот же
+    assert report.compare(a, job_log(tmp_path, "c.log", 0, 998)) == 1
