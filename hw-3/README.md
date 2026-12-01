@@ -44,9 +44,20 @@ docker compose --profile tools down -v
 
 Порты публикуются на `127.0.0.1` (переопределяется `BIND_ADDR` в `.env`).
 
-Проверки в CI (`.github/workflows/hw-3.yml`): ruff, shellcheck, hadolint, `docker compose config`,
-тесты mapper/reducer/генератора на Python 3.10 (как в образе Hadoop), тесты блокировки против
-настоящего Redis. Полный прогон всех сценариев - `.github/workflows/hw-3-stand.yml` на
+Проверки в CI (`.github/workflows/hw-3.yml`):
+
+- ruff, shellcheck, hadolint, actionlint, `docker compose config` без предупреждений;
+- pytest на Python 3.10 (как в образе Hadoop): mapper, reducer и генератор без Hadoop, разбор
+  счётчиков и fsck, конфиги (`tests/test_config.py`: блок 32 МБ и репликация 3, лог Hadoop в
+  stderr, bind-host YARN, память контейнеров, хеш пароля analyst_ro против `.env.example`,
+  AOF и noeviction в Redis, версии образов, порты только на 127.0.0.1, лимиты памяти, healthcheck);
+- блокировка против настоящего Redis (`tests/test_lock.py`);
+- e2e: `part1.sh`, `part2.sh`, `part3.sh` на поднятых сервисах, у каждой части свой job. Сценарии
+  сами проверяют результат: сверку с манифестом, fsck HEALTHY и реплики на трёх DataNode,
+  эффект combiner, 10 000 000 строк и 10 920 строк q1, отказы analyst_ro, конфиг Redis и
+  пароль, итог прогонов блокировки.
+
+Полный прогон всех сценариев вместе с отказом DataNode - `.github/workflows/hw-3-stand.yml` на
 self-hosted раннере.
 
 ## Часть 1. Hadoop и MapReduce
@@ -346,7 +357,7 @@ hw-3/
   clickhouse/            initdb/01-03, queries/q1-q3
   redis/                 redis.conf, load/ - нагрузочный скрипт
   scripts/               сценарии частей и ожидание готовности
-  tests/                 pytest: MapReduce без Hadoop, разбор счётчиков, блокировка
+  tests/                 pytest: MapReduce без Hadoop, разбор счётчиков, конфиги, блокировка
   results/               вывод сценариев с прогона на стенде
   docs/img/              скриншоты
 ```

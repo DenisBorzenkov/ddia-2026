@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - hw-3/**
-      - .github/workflows/hw-3.yml
+      - .github/workflows/hw-3*.yml
+      - .github/actionlint.yaml
   push:
     branches: [main, ddia-hw-3]
     paths:
       - hw-3/**
-      - .github/workflows/hw-3.yml
+      - .github/workflows/hw-3*.yml
+      - .github/actionlint.yaml
 
 permissions:
   contents: read
@@ -20,6 +22,7 @@ concurrency:
 
 defaults:
   run:
+    shell: bash
     working-directory: hw-3
 
 jobs:
@@ -44,13 +47,28 @@ jobs:
         with:
           dockerfile: hw-3/redis/load/Dockerfile
       - name: compose config
+        # предупреждения (например, переменная не задана) тоже ошибка
         run: |
           cp .env.example .env
-          docker compose config -q
-          docker compose --profile tools config -q
+          docker compose config -q 2>compose.err
+          docker compose --profile tools config -q 2>>compose.err
+          if [ -s compose.err ]; then cat compose.err; exit 1; fi
 
-  # mapper, reducer и генератор выполняются системным Python 3.10 образа apache/hadoop
-  test-hadoop:
+  actionlint:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color .github/workflows/hw-3.yml .github/workflows/hw-3-stand.yml
+
+  # mapper, reducer, генератор и report.py выполняются системным Python 3.10 образа apache/hadoop;
+  # test_config проверяет конфиги и docker compose config, test_lock без REDIS_URL пропускается
+  test:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -58,7 +76,8 @@ jobs:
         with:
           python-version: "3.10"
       - run: pip install pytest==9.2.0
-      - run: pytest -v tests/test_mapreduce.py tests/test_report.py
+      - run: cp .env.example .env
+      - run: pytest -v
 
   test-redis:
     runs-on: ubuntu-24.04
@@ -76,3 +95,59 @@ jobs:
           python-version: "3.13"
       - run: pip install pytest==9.2.0 -r redis/load/requirements.txt
       - run: pytest -v tests/test_lock.py
+
+  # Сценарии частей на настоящих сервисах. Отказ DataNode (part1-datanode.sh) - только на стенде.
+  e2e:
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: "1"
+            services: namenode datanode-1 datanode-2 datanode-3 resourcemanager nodemanager hdfs-init client
+            build: namenode
+            script: part1.sh
+          - part: "2"
+            services: clickhouse
+            script: part2.sh
+          - part: "3"
+            services: redis
+            build: redis-load
+            script: part3.sh
+    name: e2e (part ${{ matrix.part }})
+    env:
+      SERVICES: ${{ matrix.services }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: env
+        run: |
+          cp .env.example .env
+          rm -rf results
+      # образ hw3/hadoop:local общий для всех сервисов hadoop, собирается один раз
+      - name: build
+        if: matrix.build
+        run: docker compose --profile tools build ${{ matrix.build }}
+      - name: compose up
+        # для hadoop up ждёт завершения hdfs-init: от него зависит client
+        run: |
+          read -ra svc <<<"$SERVICES"
+          docker compose up -d "${svc[@]}"
+      - name: ready
+        run: |
+          read -ra svc <<<"$SERVICES"
+          ./scripts/wait-ready.sh "${svc[@]}"
+      - name: part ${{ matrix.part }}
+        run: ./scripts/${{ matrix.script }}
+      - name: summary
+        if: ${{ !cancelled() }}
+        run: cat results/summary.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 300
+      - name: compose down
+        if: always()
+        run: docker compose --profile tools down -v --remove-orphans
