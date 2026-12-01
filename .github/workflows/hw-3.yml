@@ -1,0 +1,58 @@
+name: hw-3
+
+on:
+  pull_request:
+    paths:
+      - hw-3/**
+      - .github/workflows/hw-3.yml
+  push:
+    branches: [main, ddia-hw-3]
+    paths:
+      - hw-3/**
+      - .github/workflows/hw-3.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hw-3-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: hw-3
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: ruff
+        run: |
+          pip install ruff==0.17.6
+          ruff check .
+          ruff format --check .
+      - name: shellcheck
+        run: shellcheck -x hadoop/*.sh hadoop/scripts/*.sh scripts/*.sh
+      - uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: hw-3/hadoop/Dockerfile
+      - name: compose config
+        run: |
+          cp .env.example .env
+          docker compose config -q
+
+  # mapper, reducer и генератор выполняются системным Python 3.10 образа apache/hadoop
+  test-hadoop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.10"
+      - run: pip install pytest==9.2.0
+      - run: pytest -v tests/test_mapreduce.py tests/test_report.py
+
