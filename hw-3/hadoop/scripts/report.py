@@ -166,7 +166,14 @@ def compare(log_a: str, log_b: str) -> int:
     mo, ri = b.get("Map output records", 0), b.get("Reduce input records", 0)
     if ri:
         print(f"\nс combiner в reduce пришло в {mo / ri:,.0f} раз меньше записей".replace(",", " "))
-    return 0
+    # combiner сработал: в reduce пришло меньше записей, чем без него, а итог тот же
+    ok = (
+        b.get("Combine input records", 0) > 0
+        and 0 < ri < a.get("Reduce input records", 0)
+        and a.get("Reduce output records") == b.get("Reduce output records")
+    )
+    print("OK: combiner уменьшил вход reduce" if ok else "FAIL: combiner не уменьшил вход reduce")
+    return 0 if ok else 1
 
 
 def main(argv: list) -> int:

@@ -11,6 +11,7 @@ WORKERS=${WORKERS:-50}
 ITERATIONS=${ITERATIONS:-200}
 
 rc() { docker compose exec -T redis redis-cli "$@"; }
+fail() { echo "::error::часть 3: $*"; exit 1; }
 load() { docker compose run --rm -T redis-load "$@"; }
 
 {
@@ -24,6 +25,14 @@ load() { docker compose run --rm -T redis-load "$@"; }
   echo "== AOF на диске"
   docker compose exec -T redis ls -la /data/appendonlydir
 } 2>&1 | tee "$R/0-config.txt"
+
+# проверки конфига; сами прогоны завершаются с ошибкой, если результат не тот (OK/FAIL в конце)
+conf() { rc CONFIG GET "$1" | sed -n 2p; }
+[ "$(conf appendonly)" = yes ] || fail "AOF выключен"
+[ "$(conf appendfsync)" = everysec ] || fail "appendfsync не everysec"
+[ "$(conf maxmemory)" = $((256 * 1024 * 1024)) ] || fail "maxmemory не 256mb"
+[ "$(conf maxmemory-policy)" = noeviction ] || fail "maxmemory-policy не noeviction"
+docker compose exec -T redis sh -c 'unset REDISCLI_AUTH; redis-cli PING' 2>&1 | grep -q NOAUTH || fail "Redis пускает без пароля"
 
 load nolock --workers "$WORKERS" --iterations "$ITERATIONS" | tee "$R/1-nolock.txt"
 load lock --workers "$WORKERS" --iterations "$ITERATIONS" | tee "$R/2-lock.txt"
