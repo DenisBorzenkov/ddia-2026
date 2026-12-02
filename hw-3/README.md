@@ -27,6 +27,7 @@ docker compose --profile tools down -v
 Сценарии пишут вывод в `results/`. Результаты прогона на стенде лежат в
 [`results/`](results), скриншоты - в [`docs/img/`](docs/img).
 
+Нужен Docker Compose 2.20 или новее (`include` в `compose.yaml`) и `jq` для сценариев.
 Образ `apache/hadoop` есть только под amd64. Стек проверялся на ВМ 6 vCPU / 16 ГБ: целиком он
 занимает около 9 ГБ (лимиты `mem_limit` в compose).
 
@@ -110,6 +111,9 @@ self-hosted раннере.
 ```bash
 docker compose exec client report.py fsck /data/events/events.csv
 ```
+
+`report.py fsck` запускает `hdfs fsck <путь> -files -blocks -locations`, печатает его вывод как есть
+и добавляет сводку: IP из `-locations` переведены в имена DataNode по `hdfs dfsadmin -report`.
 
 ![fsck](docs/img/1-fsck.png)
 
@@ -280,9 +284,9 @@ p99 320-336 - распределение у стран одинаковое, т�
 
 `results/part2/4-access.txt`: INSERT и `CREATE TEMPORARY TABLE` от `analyst_ro` -
 `ACCESS_DENIED` (кроме SELECT на `events` прав нет, и права проверяются раньше readonly),
-смена настройки в запросе `SETTINGS max_execution_time = 300` - `READONLY` от профиля, `default` без пароля - `AUTHENTICATION_FAILED`, 101-й запрос за час -
-`QUOTA_EXCEEDED`. Запрос без таблицы (`SELECT 1`) в квоту `queries` не засчитывается, поэтому
-квота проверяется запросами к `events`.
+смена настройки в запросе `SETTINGS max_execution_time = 300` - `READONLY` от профиля, `default`
+без пароля - `AUTHENTICATION_FAILED`, 101-й запрос за час - `QUOTA_EXCEEDED`. Запрос без таблицы
+(`SELECT 1`) в квоту `queries` не засчитывается, поэтому квота проверяется запросами к `events`.
 
 ![access](docs/img/2-access.png)
 
