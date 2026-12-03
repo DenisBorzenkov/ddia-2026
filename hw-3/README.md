@@ -27,6 +27,7 @@ docker compose --profile tools down -v
 Сценарии пишут вывод в `results/`. Результаты прогона на стенде лежат в
 [`results/`](results), скриншоты - в [`docs/img/`](docs/img).
 
+Нужен Docker Compose 2.20 или новее (`include` в `compose.yaml`) и `jq` для сценариев.
 Образ `apache/hadoop` есть только под amd64. Стек проверялся на ВМ 6 vCPU / 16 ГБ: целиком он
 занимает около 9 ГБ (лимиты `mem_limit` в compose).
 
@@ -44,9 +45,20 @@ docker compose --profile tools down -v
 
 Порты публикуются на `127.0.0.1` (переопределяется `BIND_ADDR` в `.env`).
 
-Проверки в CI (`.github/workflows/hw-3.yml`): ruff, shellcheck, hadolint, `docker compose config`,
-тесты mapper/reducer/генератора на Python 3.10 (как в образе Hadoop), тесты блокировки против
-настоящего Redis. Полный прогон всех сценариев - `.github/workflows/hw-3-stand.yml` на
+Проверки в CI (`.github/workflows/hw-3.yml`):
+
+- ruff, shellcheck, hadolint, actionlint, `docker compose config` без предупреждений;
+- pytest на Python 3.10 (как в образе Hadoop): mapper, reducer и генератор без Hadoop, разбор
+  счётчиков и fsck, конфиги (`tests/test_config.py`: блок 32 МБ и репликация 3, лог Hadoop в
+  stderr, bind-host YARN, память контейнеров, хеш пароля analyst_ro против `.env.example`,
+  AOF и noeviction в Redis, версии образов, порты только на 127.0.0.1, лимиты памяти, healthcheck);
+- блокировка против настоящего Redis (`tests/test_lock.py`);
+- e2e: `part1.sh`, `part2.sh`, `part3.sh` на поднятых сервисах, у каждой части свой job. Сценарии
+  сами проверяют результат: сверку с манифестом, fsck HEALTHY и реплики на трёх DataNode,
+  эффект combiner, 10 000 000 строк и 10 920 строк q1, отказы analyst_ro, конфиг Redis и
+  пароль, итог прогонов блокировки.
+
+Полный прогон всех сценариев вместе с отказом DataNode - `.github/workflows/hw-3-stand.yml` на
 self-hosted раннере.
 
 ## Часть 1. Hadoop и MapReduce
@@ -99,6 +111,9 @@ self-hosted раннере.
 ```bash
 docker compose exec client report.py fsck /data/events/events.csv
 ```
+
+`report.py fsck` запускает `hdfs fsck <путь> -files -blocks -locations`, печатает его вывод как есть
+и добавляет сводку: IP из `-locations` переведены в имена DataNode по `hdfs dfsadmin -report`.
 
 ![fsck](docs/img/1-fsck.png)
 
@@ -269,9 +284,9 @@ p99 320-336 - распределение у стран одинаковое, т�
 
 `results/part2/4-access.txt`: INSERT и `CREATE TEMPORARY TABLE` от `analyst_ro` -
 `ACCESS_DENIED` (кроме SELECT на `events` прав нет, и права проверяются раньше readonly),
-смена настройки в запросе `SETTINGS max_execution_time = 300` - `READONLY` от профиля, `default` без пароля - `AUTHENTICATION_FAILED`, 101-й запрос за час -
-`QUOTA_EXCEEDED`. Запрос без таблицы (`SELECT 1`) в квоту `queries` не засчитывается, поэтому
-квота проверяется запросами к `events`.
+смена настройки в запросе `SETTINGS max_execution_time = 300` - `READONLY` от профиля, `default`
+без пароля - `AUTHENTICATION_FAILED`, 101-й запрос за час - `QUOTA_EXCEEDED`. Запрос без таблицы
+(`SELECT 1`) в квоту `queries` не засчитывается, поэтому квота проверяется запросами к `events`.
 
 ![access](docs/img/2-access.png)
 
@@ -346,7 +361,7 @@ hw-3/
   clickhouse/            initdb/01-03, queries/q1-q3
   redis/                 redis.conf, load/ - нагрузочный скрипт
   scripts/               сценарии частей и ожидание готовности
-  tests/                 pytest: MapReduce без Hadoop, разбор счётчиков, блокировка
+  tests/                 pytest: MapReduce без Hadoop, разбор счётчиков, конфиги, блокировка
   results/               вывод сценариев с прогона на стенде
   docs/img/              скриншоты
 ```

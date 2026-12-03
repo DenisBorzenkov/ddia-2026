@@ -12,13 +12,13 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 
 HEADER = "event_id,user_id,type,produced_at,amount"
 GROUP = "HW3"
 TYPE_RE = re.compile(r"[a-z_]{1,32}")
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-MAX_AMOUNT = Decimal(1_000_000_000)
+AMOUNT_RE = re.compile(r"(\d{1,10})(?:\.(\d{1,2}))?")
+MAX_AMOUNT_CENTS = 1_000_000_000 * 100
 
 
 def is_uint(s: str) -> bool:
@@ -26,14 +26,15 @@ def is_uint(s: str) -> bool:
 
 
 def parse_amount(s: str):
-    """Неотрицательное число, не больше двух знаков после точки -> копейки, иначе None."""
-    try:
-        d = Decimal(s)
-    except InvalidOperation:
+    """Неотрицательное число, не больше двух знаков после точки -> копейки, иначе None.
+
+    Только цифры и точка: 1e3, 1_000, " 5" и NaN числом не считаются.
+    """
+    m = AMOUNT_RE.fullmatch(s)
+    if not m or not s.isascii():
         return None
-    if not d.is_finite() or d < 0 or d > MAX_AMOUNT or d.as_tuple().exponent < -2:
-        return None
-    return int(d * 100)
+    cents = int(m.group(1)) * 100 + int((m.group(2) or "").ljust(2, "0"))
+    return cents if cents <= MAX_AMOUNT_CENTS else None
 
 
 def parse(line: str):
