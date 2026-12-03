@@ -4,3 +4,5 @@ name: hw3
 include:
   - path: hadoop/compose.yaml
     env_file: .env
+  - path: clickhouse/compose.yaml
+    env_file: .env
